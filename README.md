@@ -1,3 +1,7 @@
+[![make.fun · make-minecraft-01](https://make.fun/badge/make-minecraft-01.svg)](https://make.fun/bounty/make-minecraft-01?utm_source=github&utm_medium=readme&utm_campaign=make-minecraft-01)
+[![rank](https://make.fun/badge/make-minecraft-01/Contrexh/upfall-isles-v3/rank.svg)](https://make.fun/bounty/make-minecraft-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=make-minecraft-01)
+[![reward](https://make.fun/badge/make-minecraft-01/Contrexh/upfall-isles-v3/reward.svg)](https://make.fun/bounty/make-minecraft-01?utm_source=github&utm_medium=readme&utm_campaign=make-minecraft-01)
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-ffcc66.svg)](LICENSE)
 [![Built with Freebuff](https://img.shields.io/badge/built%20with-Freebuff-7fd4e8.svg)](https://freebuff.com/)
 [![Harness](https://img.shields.io/badge/make.fun-Make%20Minecraft-c9756a.svg)](https://make.fun/c/make-minecraft-01)
