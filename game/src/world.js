@@ -1,99 +1,113 @@
-// The block grid: generation from a seed (rolling ground, a dirt crust over stone, sand pockets,
-// six gems in the stone and lava pools at the bottom), reading and writing cells, digging and
-// placing, and the twist: sand that nothing holds up falls, a tile at a time.
-import { AIR, BEDROCK, BLOCKS, DIRT, FALL_EVERY, GEM, GEMS, GRASS, LAVA, LAVA_POOLS, SAND, STONE, WORLD } from './config.js';
+import { WORLD, BLOCKS } from './config.js';
+import { hash2 } from './rng.js';
 
-export function createWorld(random) {
-  const w = WORLD.width;
-  const h = WORLD.height;
-  const cells = new Uint8Array(w * h);
-  const state = { cells, gems: [], surface: new Int16Array(w), fallClock: 0 };
+// The isle: a floating chunk of block columns with a conical keel underneath.
+// Altitude is a resource here, so the mass of what is left is what the island
+// is worth: every block type has its own weight.
 
-  const index = (x, y) => y * w + x;
-  const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
-  const get = (x, y) => (inside(x, y) ? cells[index(x, y)] : BEDROCK);
-  const set = (x, y, id) => {
-    if (inside(x, y)) cells[index(x, y)] = id;
-  };
-  const solid = (x, y) => BLOCKS[get(x, y)].solid;
+const KEY_BLOCKS = Object.keys(BLOCKS);
 
-  function generate() {
-    cells.fill(AIR);
-    state.gems.length = 0;
-    let ground = WORLD.surface;
-    for (let x = 0; x < w; x += 1) {
-      ground += Math.round((random() - 0.5) * 2.2);
-      ground = Math.max(WORLD.surface - 4, Math.min(WORLD.surface + 4, ground));
-      state.surface[x] = ground;
-      for (let y = ground; y < h; y += 1) {
-        const depth = y - ground;
-        set(x, y, depth === 0 ? GRASS : depth < 4 ? DIRT : STONE);
-      }
-      set(x, h - 1, BEDROCK);
-    }
-    // Sand pockets just under the crust.
-    for (let pocket = 0; pocket < 9; pocket += 1) {
-      const cx = Math.floor(random() * w);
-      const cy = state.surface[cx] + 3 + Math.floor(random() * 6);
-      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -2; dx <= 2; dx += 1) if (get(cx + dx, cy + dy) === STONE) set(cx + dx, cy + dy, SAND);
-    }
-    // Lava pools near the bottom, each a shallow basin.
-    for (let pool = 0; pool < LAVA_POOLS; pool += 1) {
-      const cx = 6 + Math.floor(random() * (w - 12));
-      for (let dx = -3; dx <= 3; dx += 1) for (let dy = 0; dy < 2; dy += 1) set(cx + dx, h - 3 - dy, LAVA);
-    }
-    // The gems, spread across the width and buried in stone.
-    for (let gem = 0; gem < GEMS; gem += 1) {
-      const x = Math.floor(((gem + 0.5) / GEMS) * w + (random() - 0.5) * 6);
-      const y = state.surface[Math.max(0, Math.min(w - 1, x))] + 7 + Math.floor(random() * (h - WORLD.surface - 14));
-      set(x, y, GEM);
-      state.gems.push([x, y]);
-    }
+export class World {
+  constructor(seed) {
+    this.seed = seed >>> 0;
+    this.blocks = new Map();
+    this.generate();
   }
 
-  /** Dig the cell; returns the block that was there (grass digs out as dirt), or AIR when nothing could be dug. */
-  function dig(x, y) {
-    const id = get(x, y);
-    if (id === AIR || id === BEDROCK || id === LAVA || !inside(x, y)) return AIR;
-    set(x, y, AIR);
-    return id === GRASS ? DIRT : id;
+  key(x, y, z) {
+    return x + ',' + y + ',' + z;
   }
 
-  /** Place block `id` in an empty cell; false when the cell is taken. */
-  function place(x, y, id) {
-    if (!inside(x, y) || get(x, y) !== AIR) return false;
-    set(x, y, id);
-    return true;
+  get(x, y, z) {
+    return this.blocks.get(this.key(x, y, z)) || null;
   }
 
-  /** The twist: every loose block with air (or lava) under it drops one tile. Returns how many fell. */
-  function settle(dt) {
-    state.fallClock += dt;
-    if (state.fallClock < FALL_EVERY) return 0;
-    state.fallClock -= FALL_EVERY;
-    let fell = 0;
-    for (let y = h - 2; y >= 0; y -= 1) {
-      for (let x = 0; x < w; x += 1) {
-        const id = get(x, y);
-        if (!BLOCKS[id].loose) continue;
-        const below = get(x, y + 1);
-        if (below === AIR || below === LAVA) {
-          set(x, y + 1, below === LAVA ? STONE : id);
-          set(x, y, AIR);
-          fell += 1;
+  set(x, y, z, type) {
+    if (!type) {
+      this.blocks.delete(this.key(x, y, z));
+      return;
+    }
+    this.blocks.set(this.key(x, y, z), type);
+  }
+
+  inBounds(x, y, z) {
+    return x >= 0 && x < WORLD.sizeX && z >= 0 && z < WORLD.sizeZ && y >= 0 && y < WORLD.sizeY;
+  }
+
+  generate() {
+    const { sizeX, sizeZ, sizeY, centerX, centerZ, radius } = WORLD;
+    for (let x = 0; x < sizeX; x++) {
+      for (let z = 0; z < sizeZ; z++) {
+        const dx = x + 0.5 - centerX;
+        const dz = z + 0.5 - centerZ;
+        const d = Math.sqrt(dx * dx + dz * dz);
+        // ragged shoreline: the radius wobbles with the island's own noise
+        const edge = radius + (hash2(x + 41, z + 97) - 0.5) * 1.6;
+        if (d > edge) continue;
+
+        const t = d / radius; // 0 at the heart, 1 at the rim
+        let top = 6 + Math.round((hash2(x + 7, z + 13) - 0.5) * 2);
+        if (t > 0.78) top -= 1;
+        if (t > 0.92) top -= 1;
+        // the underside is a cone: the rim thins to a lip, the heart hangs lowest
+        const bottom = Math.round(t * t * (sizeY - 3));
+        const topY = Math.min(top, sizeY - 1);
+
+        for (let y = bottom; y <= topY; y++) {
+          const depth = topY - y;
+          let type;
+          if (depth <= 1) type = 'loam';
+          else if (depth <= 3) type = 'chalk';
+          else if (depth <= 5) type = 'pumice';
+          else type = 'basalt';
+          if (y === bottom) type = 'keel';
+          this.set(x, y, z, type);
         }
       }
     }
-    return fell;
   }
 
-  /** The top solid cell of column x. */
-  function topAt(x) {
-    for (let y = 0; y < h; y += 1) if (solid(x, y)) return y;
-    return h - 1;
+  surfaceAt(x, z) {
+    const wx = Math.floor(x);
+    const wz = Math.floor(z);
+    for (let y = WORLD.sizeY - 1; y >= 0; y--) {
+      if (this.get(wx, y, wz)) return y;
+    }
+    return -1;
   }
 
-  generate();
-  return { state, get, set, solid, dig, place, settle, topAt, generate, width: w, height: h };
+  // Far to near for the painter's algorithm: a block with a larger x+z sits
+  // lower on screen, and a taller block in the same column covers the one below.
+  drawOrder() {
+    const out = [];
+    for (const [k, type] of this.blocks) {
+      const [x, y, z] = k.split(',').map(Number);
+      out.push({
+        x,
+        y,
+        z,
+        type,
+        top: !this.get(x, y + 1, z),
+        px: !this.get(x + 1, y, z),
+        pz: !this.get(x, y, z + 1),
+      });
+    }
+    out.sort((a, b) => a.x + a.z - (b.x + b.z) || a.y - b.y);
+    return out;
+  }
+
+  totalMass() {
+    let m = 0;
+    for (const type of this.blocks.values()) m += this.massOf(type);
+    return m;
+  }
+
+  massOf(type) {
+    const b = BLOCKS[type];
+    return b ? b.weight : 0;
+  }
+
+  types() {
+    return KEY_BLOCKS;
+  }
 }
-

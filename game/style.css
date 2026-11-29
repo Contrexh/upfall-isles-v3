@@ -1,0 +1,61 @@
+:root {
+  --sky-top: #0e0b1e;
+  --ink: #f4e8d8;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--sky-top);
+  color: var(--ink);
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#game {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  will-change: transform;
+}
+
+/* a soft vignette over the canvas, so the frame edges settle into the night */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: radial-gradient(ellipse at 50% 48%, rgba(8, 5, 16, 0) 48%, rgba(8, 5, 16, 0.42) 100%);
+}
+
+#hint {
+  position: fixed;
+  left: 50%;
+  bottom: 8%;
+  transform: translateX(-50%);
+  margin: 0;
+  z-index: 3;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: rgba(244, 232, 216, 0.5);
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+}
+
+#hint.gone {
+  opacity: 0;
+}
